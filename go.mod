@@ -3,13 +3,12 @@ module github.com/greboid/githubmirror
 go 1.26.0
 
 require (
+	github.com/csmith/envflag/v2 v2.0.0
+	github.com/csmith/slogflags v1.2.0
 	github.com/go-git/go-git/v5 v5.17.0
-	github.com/greboid/go-log v1.0.2
 	github.com/imdario/mergo v0.3.16
-	github.com/kouhin/envflag v0.0.0-20150818174321-0e9a86061649
 	github.com/shurcooL/githubv4 v0.0.0-20230215024106-420ad0987b9b
 	github.com/shurcooL/graphql v0.0.0-20220606043923-3cf50f8a0a29 // indirect
-	go.uber.org/zap v1.28.0
 	golang.org/x/oauth2 v0.38.0
 )
 
@@ -29,7 +28,6 @@ require (
 	github.com/sergi/go-diff v1.3.2-0.20230802210424-5b0b94c5c0d3 // indirect
 	github.com/skeema/knownhosts v1.3.1 // indirect
 	github.com/xanzy/ssh-agent v0.3.3 // indirect
-	go.uber.org/multierr v1.10.0 // indirect
 	golang.org/x/crypto v0.45.0 // indirect
 	golang.org/x/net v0.47.0 // indirect
 	golang.org/x/sys v0.38.0 // indirect

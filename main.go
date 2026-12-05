@@ -3,18 +3,17 @@ package main
 import (
 	"context"
 	"flag"
-	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"time"
 
+	"github.com/csmith/envflag/v2"
+	"github.com/csmith/slogflags"
 	"github.com/go-git/go-git/v5"
 	"github.com/go-git/go-git/v5/plumbing/transport/http"
-	"github.com/greboid/go-log"
 	"github.com/imdario/mergo"
-	"github.com/kouhin/envflag"
 	"github.com/shurcooL/githubv4"
-	"go.uber.org/zap"
 	"golang.org/x/oauth2"
 )
 
@@ -24,9 +23,7 @@ var (
 	authToken    = flag.String("authtoken", "", "Personal Access token")
 	duration     = flag.Duration("duration", 0, "Number of seconds between executions")
 	starred      = flag.Bool("starred", false, "Mirror starred repositories")
-	debug        = flag.Bool("debug", false, "Output debug logging")
 	test         = flag.Bool("test", false, "Test run only, don't actually clone/update")
-	log          *zap.SugaredLogger
 )
 
 type Mirror struct {
@@ -66,15 +63,12 @@ type Repository struct {
 }
 
 func main() {
-	if err := envflag.Parse(); err != nil {
-		fmt.Printf("Unable to load config: %s\r\n", err.Error())
-		return
-	}
+	envflag.Parse()
+	slogflags.Logger(slogflags.WithSetDefault(true))
 	if *authToken == "" || *checkoutPath == "" {
 		flag.Usage()
 		return
 	}
-	log = logger.MustCreateLogger(*debug)
 
 	mirror := &Mirror{
 		ctx: context.Background(),
@@ -89,21 +83,23 @@ func main() {
 	}
 	user, err := mirror.getUser()
 	if err != nil {
-		log.Fatalf("Unable to get username: %s", err.Error())
-		return
+		slog.Error("Unable to get username", "error", err)
+		os.Exit(1)
 	}
 	mirror.login = user
 
 	if *duration < time.Minute {
 		if err = mirror.updateOrCloneRepos(); err != nil {
-			log.Fatalf("Error mirroring repos: %s", err.Error())
+			slog.Error("Error mirroring repos", "error", err)
+			os.Exit(1)
 		}
 		return
 	}
 	for {
-		log.Infof("Mirroring Repositories every %s", *duration)
+		slog.Info("Mirroring repositories", "interval", *duration)
 		if err = mirror.updateOrCloneRepos(); err != nil {
-			log.Fatalf("Error mirroring repos: %s", err.Error())
+			slog.Error("Error mirroring repos", "error", err)
+			os.Exit(1)
 		}
 		time.Sleep(*duration)
 	}
@@ -111,17 +107,17 @@ func main() {
 
 func (m *Mirror) updateOrClone(repo Repository) (bool, error) {
 	if *skipArchived && m.reposToSync[repo] && repo.Archived {
-		log.Debugf("Skipping sync: %s", repo.Url)
+		slog.Debug("Skipping sync", "url", repo.Url)
 		return true, nil
 	}
 	if _, err := os.Stat(filepath.Join(*checkoutPath, repo.NameWithOwner)); err == nil {
-		log.Debugf("Updating: %s", repo.Url)
+		slog.Debug("Updating", "url", repo.Url)
 		if !*test {
 			return false, m.update(repo)
 		}
 		return false, nil
 	} else {
-		log.Debugf("Cloning: %s", repo.Url)
+		slog.Debug("Cloning", "url", repo.Url)
 		if !*test {
 			return false, m.clone(repo)
 		}
@@ -130,23 +126,23 @@ func (m *Mirror) updateOrClone(repo Repository) (bool, error) {
 }
 
 func (m *Mirror) updateOrCloneRepos() error {
-	log.Infof("Retrieving repository list")
-	log.Debugf("Getting normal repositories")
+	slog.Info("Retrieving repository list")
+	slog.Debug("Getting normal repositories")
 	repos := m.getRepos()
 	err := mergo.Merge(&m.reposToSync, &repos)
 	if err != nil {
-		log.Errorf("Unable to merge repos: %s", err.Error())
+		slog.Error("Unable to merge repos", "error", err)
 	}
 	if *starred {
-		log.Debugf("Getting starred repos")
+		slog.Debug("Getting starred repos")
 		repos = m.getStarredRepos()
 		err = mergo.Merge(&m.reposToSync, &repos)
 		if err != nil {
-			log.Errorf("Unable to merge starred repos: %s", err.Error())
+			slog.Error("Unable to merge starred repos", "error", err)
 		}
 	}
 
-	log.Infof("Started mirroring %d repositories", len(m.reposToSync))
+	slog.Info("Started mirroring", "repositories", len(m.reposToSync))
 	numSkips := 0
 	numErrors := 0
 	for repo := range m.reposToSync {
@@ -160,13 +156,13 @@ func (m *Mirror) updateOrCloneRepos() error {
 			numSkips++
 		}
 	}
-	log.Infof("Finished mirroring %d repositories: %d errors, %d skipped", len(m.reposToSync), numErrors, numSkips)
+	slog.Info("Finished mirroring", "repositories", len(m.reposToSync), "errors", numErrors, "skipped", numSkips)
 	return nil
 }
 
 func (m *Mirror) getRepos() map[Repository]bool {
 	q := ListRepositories{}
-	variables := map[string]interface{}{
+	variables := map[string]any{
 		"login":  githubv4.String(m.login),
 		"cursor": (*githubv4.String)(nil),
 	}
@@ -174,7 +170,7 @@ func (m *Mirror) getRepos() map[Repository]bool {
 	for {
 		err := m.client.Query(m.ctx, &q, variables)
 		if err != nil {
-			log.Errorf("Unable to query for repositories: %s", err.Error())
+			slog.Error("Unable to query for repositories", "error", err)
 			return nil
 		}
 		for index := range q.User.Repositories.Edges {
@@ -190,7 +186,7 @@ func (m *Mirror) getRepos() map[Repository]bool {
 
 func (m *Mirror) getStarredRepos() map[Repository]bool {
 	q := ListStarredRepositories{}
-	variables := map[string]interface{}{
+	variables := map[string]any{
 		"login":  githubv4.String(m.login),
 		"cursor": (*githubv4.String)(nil),
 	}
@@ -198,7 +194,7 @@ func (m *Mirror) getStarredRepos() map[Repository]bool {
 	for {
 		err := m.client.Query(m.ctx, &q, variables)
 		if err != nil {
-			log.Errorf("Unable to query for repositories: %s", err.Error())
+			slog.Error("Unable to query for repositories", "error", err)
 			return nil
 		}
 		for index := range q.User.Repositories.Edges {
@@ -219,7 +215,7 @@ func (m *Mirror) clone(repo Repository) error {
 		Auth: m.auth,
 	})
 	if err != nil {
-		log.Errorf("Error cloning: %s: %s", repo.NameWithOwner, err)
+		slog.Error("Error cloning", "repo", repo.NameWithOwner, "error", err)
 		return err
 	}
 	return nil
@@ -228,12 +224,12 @@ func (m *Mirror) clone(repo Repository) error {
 func (m *Mirror) update(repo Repository) error {
 	gitRepo, err := git.PlainOpen(filepath.Join(*checkoutPath, repo.NameWithOwner))
 	if err != nil {
-		log.Errorf("Open error: %s: %s", repo.NameWithOwner, err)
+		slog.Error("Open error", "repo", repo.NameWithOwner, "error", err)
 		return err
 	}
 	workTree, err := gitRepo.Worktree()
 	if err != nil {
-		log.Errorf("Worktree error: %s: %s", repo.NameWithOwner, err)
+		slog.Error("Worktree error", "repo", repo.NameWithOwner, "error", err)
 		return err
 	}
 	err = gitRepo.Fetch(&git.FetchOptions{
@@ -245,7 +241,7 @@ func (m *Mirror) update(repo Repository) error {
 		return nil
 	}
 	if err != nil && err != git.NoErrAlreadyUpToDate {
-		log.Errorf("Fetch error: %s: %s", repo.NameWithOwner, err)
+		slog.Error("Fetch error", "repo", repo.NameWithOwner, "error", err)
 		return err
 	}
 	err = workTree.Pull(&git.PullOptions{
@@ -256,14 +252,14 @@ func (m *Mirror) update(repo Repository) error {
 		return nil
 	}
 	if err != git.ErrNonFastForwardUpdate {
-		log.Errorf("Pull error: %s: %s", repo.NameWithOwner, err)
+		slog.Error("Pull error", "repo", repo.NameWithOwner, "error", err)
 		return err
 	}
 	err = workTree.Reset(&git.ResetOptions{
 		Mode: git.HardReset,
 	})
 	if err != nil {
-		log.Errorf("Reset error: %s: %s", repo.NameWithOwner, err)
+		slog.Error("Reset error", "repo", repo.NameWithOwner, "error", err)
 		return err
 	}
 	return nil
