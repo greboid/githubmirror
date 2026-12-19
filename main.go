@@ -8,11 +8,11 @@ import (
 	"path/filepath"
 	"time"
 
+	"dario.cat/mergo"
 	"github.com/csmith/envflag/v2"
 	"github.com/csmith/slogflags"
 	"github.com/go-git/go-git/v5"
 	"github.com/go-git/go-git/v5/plumbing/transport/http"
-	"github.com/imdario/mergo"
 	"github.com/shurcooL/githubv4"
 	"golang.org/x/oauth2"
 )
