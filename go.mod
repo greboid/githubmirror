@@ -3,7 +3,7 @@ module github.com/greboid/githubmirror
 go 1.26.0
 
 require (
-	dario.cat/mergo v1.0.2
+	dario.cat/mergo v1.1.0
 	github.com/csmith/envflag/v2 v2.0.0
 	github.com/csmith/slogflags v1.2.0
 	github.com/go-git/go-git/v5 v5.17.0
